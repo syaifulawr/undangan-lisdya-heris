@@ -417,108 +417,173 @@
                 <nav class="d-none" id="pagination" style="display: none !important;"></nav>
 
                 <script>
-                const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwPw23z4uVq52bcTvfNwvbxACel-ly5susHgrwrjCED2TERze-Bu0SDMgcEEaYSYs2AAw/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzJ9mtMUbDUDdiqdFPmYMaoaVr3zaQf3hEgPCMKBml4PNAAC-aFMOYnqzc3j8eUcrxA/exec";
+const CACHE_KEY_UCAPAN = "lisdya_heris_ucapan_cache_v1";
+const CACHE_TTL_MS = 3 * 60 * 1000; // 3 menit
 
-                function warnaPresensi(presensi) {
-                    const nilai = String(presensi || "").toLowerCase();
-                    if (nilai.includes("hadir") || nilai.includes("datang")) return "bg-success";
-                    if (nilai.includes("berhalangan") || nilai.includes("tidak")) return "bg-danger";
-                    return "bg-secondary";
-                }
+function warnaPresensi(presensi) {
+    const nilai = String(presensi || "").toLowerCase();
+    if (nilai.includes("hadir") || nilai.includes("datang")) return "bg-success";
+    if (nilai.includes("berhalangan") || nilai.includes("tidak")) return "bg-danger";
+    return "bg-secondary";
+}
 
-                function formatKartuUcapan(item) {
-                    const kelasWarna = warnaPresensi(item.presensi);
-                    return `
-                        <div class="bg-theme-auto rounded-4 shadow-sm p-3 mb-2 border">
-                            <div class="d-flex justify-content-between align-items-center mb-1">
-                                <strong>${item.nama || ""} <span class="badge ${kelasWarna} ms-1" style="font-size: 0.7rem;">${item.presensi || ""}</span></strong>
-                                <small class="text-secondary" style="font-size: 0.75rem;">${item.waktu || ""}</small>
-                            </div>
-                            <p class="m-0" style="font-size: 0.9rem; white-space: pre-line;">${item.ucapan || ""}</p>
-                        </div>
-                    `;
-                }
+function formatKartuUcapan(item) {
+    const kelasWarna = warnaPresensi(item.presensi);
+    return `
+        <div class="bg-theme-auto rounded-4 shadow-sm p-3 mb-2 border">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+                <strong>${item.nama || ""} <span class="badge ${kelasWarna} ms-1" style="font-size: 0.7rem;">${item.presensi || ""}</span></strong>
+                <small class="text-secondary" style="font-size: 0.75rem;">${item.waktu || ""}</small>
+            </div>
+            <p class="m-0" style="font-size: 0.9rem; white-space: pre-line;">${item.ucapan || ""}</p>
+        </div>
+    `;
+}
 
-                async function muatUcapan() {
-                    const wadah = document.getElementById("list-ucapan");
-                    if (!wadah) return;
-                    try {
-                        const res = await fetch(SCRIPT_URL, { cache: "no-store" });
-                        const data = await res.json();
-                        if (!Array.isArray(data) || !data.length) {
-                            wadah.innerHTML = '<p class="text-center text-secondary small">Belum ada ucapan. Jadilah yang pertama mengirim doa!</p>';
-                            return;
-                        }
-                        wadah.innerHTML = data.map(formatKartuUcapan).join("");
-                    } catch (err) {
-                        console.error("Gagal memuat ucapan:", err);
-                    }
-                }
+function bacaCacheUcapan() {
+    try {
+        const raw = sessionStorage.getItem(CACHE_KEY_UCAPAN);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.items)) return null;
+        if (Date.now() - parsed.savedAt > CACHE_TTL_MS) return null;
+        return parsed.items;
+    } catch (_) {
+        return null;
+    }
+}
 
-                async function kirimUcapan() {
-                    const namaInput = document.getElementById("form-name");
-                    const presensiSelect = document.getElementById("form-presence");
-                    const ucapanInput = document.getElementById("form-comment");
-                    const btn = document.getElementById("btn-kirim-ucapan");
-                    const wadah = document.getElementById("list-ucapan");
+function simpanCacheUcapan(items) {
+    try {
+        sessionStorage.setItem(CACHE_KEY_UCAPAN, JSON.stringify({
+            savedAt: Date.now(),
+            items: Array.isArray(items) ? items : []
+        }));
+    } catch (_) {}
+}
 
-                    const nama = namaInput.value.trim();
-                    const presensi = presensiSelect.value;
-                    const ucapan = ucapanInput.value.trim();
+function renderDaftarUcapan(data) {
+    const wadah = document.getElementById("list-ucapan");
+    if (!wadah) return;
+    if (!Array.isArray(data) || !data.length) {
+        wadah.innerHTML = '<p class="text-center text-secondary small">Belum ada ucapan. Jadilah yang pertama mengirim doa!</p>';
+        return;
+    }
+    wadah.innerHTML = data.map(formatKartuUcapan).join("");
+}
 
-                    if (!nama || !ucapan) {
-                        alert("Nama dan ucapan wajib diisi.");
-                        return;
-                    }
+async function muatUcapan(forceRefresh = false) {
+    const wadah = document.getElementById("list-ucapan");
+    if (!wadah) return;
 
-                    btn.disabled = true;
-                    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-2"></i>Mengirim...';
+    if (!forceRefresh) {
+        const cached = bacaCacheUcapan();
+        if (cached) {
+            renderDaftarUcapan(cached);
+            return;
+        }
+    }
 
-                    try {
-                        await fetch(SCRIPT_URL, {
-                            method: "POST",
-                            mode: "no-cors",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ nama, presensi, ucapan })
-                        });
+    try {
+        const res = await fetch(SCRIPT_URL);
+        const data = await res.json();
+        simpanCacheUcapan(data);
+        renderDaftarUcapan(data);
+    } catch (err) {
+        console.error("Gagal memuat ucapan:", err);
+        const fallback = bacaCacheUcapan();
+        if (fallback) {
+            renderDaftarUcapan(fallback);
+        } else if (!wadah.innerHTML.trim()) {
+            wadah.innerHTML = '<p class="text-center text-secondary small">Ucapan akan tampil saat koneksi normal.</p>';
+        }
+    }
+}
 
-                        const waktuSekarang = new Date().toLocaleDateString("id-ID", {
-                            day: "2-digit",
-                            month: "short",
-                            year: "numeric"
-                        }) + ", " + new Date().toLocaleTimeString("id-ID", {
-                            hour: "2-digit",
-                            minute: "2-digit"
-                        });
+async function kirimUcapan() {
+    const namaInput = document.getElementById("form-name");
+    const presensiSelect = document.getElementById("form-presence");
+    const ucapanInput = document.getElementById("form-comment");
+    const btn = document.getElementById("btn-kirim-ucapan");
+    const wadah = document.getElementById("list-ucapan");
 
-                        if (wadah) {
-                            if (wadah.innerHTML.includes("Belum ada ucapan")) {
-                                wadah.innerHTML = "";
-                            }
-                            wadah.insertAdjacentHTML("afterbegin", formatKartuUcapan({
-                                nama,
-                                presensi,
-                                ucapan,
-                                waktu: waktuSekarang
-                            }));
-                        }
+    const nama = namaInput.value.trim();
+    const presensi = presensiSelect.value;
+    const ucapan = ucapanInput.value.trim();
 
-                        ucapanInput.value = "";
-                        setTimeout(muatUcapan, 2000);
-                    } catch (err) {
-                        alert("Gagal mengirim ucapan.");
-                    } finally {
-                        btn.disabled = false;
-                        btn.innerHTML = '<i class="fa-solid fa-paper-plane me-2"></i>Kirim Ucapan';
-                    }
-                }
+    if (!nama || !ucapan) {
+        alert("Nama dan ucapan wajib diisi.");
+        return;
+    }
 
-                window.addEventListener("load", () => {
-                    muatUcapan();
-                    const pag = document.getElementById("pagination");
-                    if (pag) pag.style.setProperty("display", "none", "important");
-                });
-            </script>
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-2"></i>Mengirim...';
+
+    try {
+        await fetch(SCRIPT_URL, {
+            method: "POST",
+            mode: "no-cors",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ nama, presensi, ucapan })
+        });
+
+        const waktuSekarang = new Date().toLocaleDateString("id-ID", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric"
+        }) + ", " + new Date().toLocaleTimeString("id-ID", {
+            hour: "2-digit",
+            minute: "2-digit"
+        });
+
+        const itemBaru = { nama, presensi, ucapan, waktu: waktuSekarang };
+        const daftarLama = bacaCacheUcapan() || [];
+        simpanCacheUcapan([itemBaru, ...daftarLama]);
+
+        if (wadah) {
+            if (wadah.innerHTML.includes("Belum ada ucapan") || wadah.innerHTML.includes("Ucapan akan tampil")) {
+                wadah.innerHTML = "";
+            }
+            wadah.insertAdjacentHTML("afterbegin", formatKartuUcapan(itemBaru));
+        }
+
+        ucapanInput.value = "";
+    } catch (err) {
+        alert("Gagal mengirim ucapan.");
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fa-solid fa-paper-plane me-2"></i>Kirim Ucapan';
+    }
+}
+
+window.addEventListener("load", () => {
+    const pag = document.getElementById("pagination");
+    if (pag) pag.style.setProperty("display", "none", "important");
+
+    const cachedAwal = bacaCacheUcapan();
+    if (cachedAwal) {
+        renderDaftarUcapan(cachedAwal);
+    }
+
+    const sectionKomen = document.getElementById("comment");
+    if (sectionKomen && "IntersectionObserver" in window) {
+        const observer = new IntersectionObserver((entries) => {
+            if (entries.some((entry) => entry.isIntersecting)) {
+                muatUcapan(false);
+                observer.disconnect();
+            }
+        }, { rootMargin: "200px" });
+        observer.observe(sectionKomen);
+    } else {
+        muatUcapan(false);
+    }
+
+    document.querySelectorAll('a[href="#comment"]').forEach((link) => {
+        link.addEventListener("click", () => muatUcapan(false));
+    });
+});
+</script>
 
                 <!-- Wave Separator -->
                 <div class="svg-wrapper">
