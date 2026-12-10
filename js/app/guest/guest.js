@@ -259,7 +259,7 @@ export const guest = (() => {
             dates: `${formatDate('2026-12-19 13:00')}/${formatDate('2026-12-19 13:00')}`,
             details: 'Tanpa mengurangi rasa hormat, kami mengundang Anda untuk berkenan menghadiri acara pernikahan kami. Terima kasih atas perhatian dan doa restu Anda, yang menjadi kebahagiaan serta kehormatan besar bagi kami.',
             location: 'Dusun Teras, Desa Tambakberas, Kec. Puri, Kab. Mojokerto, Jawa Timur',
-            ctz: config.get('tz'),
+            ctz: config.get('tz') ?? 'Asia/Jakarta',
         });
 
         url.search = data.toString();
